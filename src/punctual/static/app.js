@@ -40,7 +40,7 @@ const P = (() => {
   const api = async (method, url, body) => {
     const r = await fetch(url, {method, headers: {'Content-Type': 'application/json'}, body: body && JSON.stringify(body)});
     if (r.status === 401 || (r.status === 403 && /^\/api\/(admin|sites|employees|corrections|audit)/.test(url))) {
-      location.href = '/login' + (/^\/p\/[\w-]+$/.test(location.pathname) ? '?next=' + encodeURIComponent(location.pathname) : '');
+      location.href = '/login?expired=1' + (/^\/p\/[\w-]+$/.test(location.pathname) ? '&next=' + encodeURIComponent(location.pathname) : '');
       throw new Error('auth');
     }
     if (!r.ok) {

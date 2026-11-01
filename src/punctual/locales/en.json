@@ -304,6 +304,7 @@
  "leave.rejected": "Request rejected",
  "leave.sub": "Requests for vacation, medical leave and free days. Working days covered by an approved request are marked in the reports; weekends and public holidays are not deducted from leave.",
  "leave.title": "Punctual · Leave",
+ "login.expired": "Your session expired. Sign in, then tap Arrival/Departure again: nothing was recorded.",
  "login.bad": "Wrong credentials or account temporarily locked.",
  "login.sub": "Sign in to record your attendance.",
  "login.submit": "Sign in",

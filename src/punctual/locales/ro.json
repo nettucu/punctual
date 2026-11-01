@@ -304,6 +304,7 @@
  "leave.rejected": "Cerere respinsă",
  "leave.sub": "Cererile de concediu de odihnă (Co), concediu medical (Cm) și zi liberă (Zl). Zilele lucrătoare acoperite de o cerere aprobată apar marcate în rapoarte; weekendurile și sărbătorile legale nu se scad din concediu.",
  "leave.title": "Punctual · Concedii",
+ "login.expired": "Sesiunea a expirat. Autentifică-te și apasă din nou Sosire/Plecare: nu s-a înregistrat nimic.",
  "login.bad": "Date incorecte sau cont blocat temporar.",
  "login.sub": "Autentifică-te pentru a-ți înregistra pontajul.",
  "login.submit": "Intră",
