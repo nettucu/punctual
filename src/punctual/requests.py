@@ -217,6 +217,19 @@ def approve(
         pid: int = insert_manual_punch(
             conn, r["employee_id"], r["site_id"], r["kind"], ts, note, admin.id
         )
+        if r["kind"] == "in":
+            # An earlier arrival replaces the device `in` that directly follows it (no `out` between),
+            # otherwise the pair would read as two ins and flag the first as missing its departure.
+            nxt = conn.execute(
+                "SELECT id, kind, source FROM live_punches WHERE employee_id = ? AND id != ? AND ts_utc > ? "
+                "ORDER BY ts_utc LIMIT 1",
+                (r["employee_id"], pid, utc_str(ts)),
+            ).fetchone()
+            if nxt and nxt["kind"] == "in" and nxt["source"] == "device":
+                conn.execute(
+                    "INSERT INTO punch_voids (punch_id, voided_by, reason) VALUES (?, ?, ?)",
+                    (nxt["id"], admin.id, t("note.in_replaced", request=request_id)),
+                )
         conn.execute(
             "UPDATE correction_requests SET status = 'approved', decided_by = ?, decided_at = ?, punch_id = ?, "
             "decision_note = ? WHERE id = ?",

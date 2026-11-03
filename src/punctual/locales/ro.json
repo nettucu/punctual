@@ -325,6 +325,7 @@
  "nav.sites": "Locații",
  "note.adjusted_time": " (ora ajustată: {reason})",
  "note.edited": "Modificat: {reason}",
+ "note.in_replaced": "Înlocuit de cererea de corecție a sosirii #{request}",
  "note.employee_request": "Cerere angajat: {note}",
  "punch.already_in": "Ești deja pontat din {since}. Dacă pleci acum, alege Plecare.",
  "punch.arrival": "Sosire",

@@ -222,3 +222,24 @@ def test_decided_requests_in_history(client):
     assert acts == ["request_approved", "request_rejected"]  # not also "added"
     rej = next(e for e in ev if e["action"] == "request_rejected")
     assert rej["reason"].endswith("/ nu era in tura")
+
+
+def test_approved_earlier_in_replaces_device_in(client):
+    sid = setup(client)
+    with db.connect() as conn:
+        ts = (datetime.now(UTC) - timedelta(minutes=30)).strftime("%Y-%m-%dT%H:%M:%SZ")
+        conn.execute(
+            "INSERT INTO punches (employee_id, site_id, kind, ts_utc, lat, lon, accuracy_m, inside) "
+            "VALUES (1, ?, 'in', ?, 44.4, 26.1, 5, 1)",
+            (sid, ts),
+        )
+    rid = _req(client, sid, "in", local(2)).json()["id"]
+    client.post("/auth/logout")
+    login(client, "boss@example.com")
+    assert client.post(f"/api/requests/{rid}/approve", json={}).status_code == 200
+    with db.connect() as conn:
+        live = conn.execute(
+            "SELECT kind, source FROM live_punches ORDER BY ts_utc"
+        ).fetchall()
+        assert [(p["kind"], p["source"]) for p in live] == [("in", "admin")]
+        assert conn.execute("SELECT COUNT(*) FROM punch_voids").fetchone()[0] == 1

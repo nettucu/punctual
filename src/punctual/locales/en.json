@@ -325,6 +325,7 @@
  "nav.sites": "Sites",
  "note.adjusted_time": " (adjusted time: {reason})",
  "note.edited": "Edited: {reason}",
+ "note.in_replaced": "Replaced by arrival correction request #{request}",
  "note.employee_request": "Employee request: {note}",
  "punch.already_in": "You are already clocked in since {since}. If you are leaving now, choose Departure.",
  "punch.arrival": "Arrival",
