@@ -426,5 +426,8 @@
  "status.approved": "Aprobate",
  "status.pending": "În așteptare",
  "status.rejected": "Respinse",
- "yes": "da"
+ "yes": "da",
+ "err.punch_sequence": "Ar rezulta două pontaje de tip {kind} la rând (lângă {when}). Corectează sau anulează întâi acel pontaj.",
+ "err.out_without_in": "Nu există o sosire înaintea acestei plecări.",
+ "err.out_too_late": "Plecarea este prea departe de sosirea din {when}. Declară plecarea în ziua acelei sosiri."
 }
