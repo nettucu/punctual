@@ -4,6 +4,8 @@ import pytest
 from helpers import AT_SITE, NEAR_SITE, login, request_leave
 from playwright.sync_api import expect
 
+from punctual.clock import today
+
 ADMIN_PAGES = [
     "/admin", "/admin/employees", "/admin/sites", "/admin/reports", "/admin/corrections",
     "/admin/leave", "/admin/attempts", "/admin/history", "/admin/qr",
@@ -47,12 +49,17 @@ def test_anonymous_redirected_or_denied(page, live):
 
 def test_leave_request_approved_by_admin_shows_on_clock_page(page, boss, live):
     login(page, live, "ana@example.com")
-    request_leave(page)
+    day = request_leave(page)
     expect(page.locator("#mylv")).to_contain_text("pending")
     boss.goto(f"{live.url}/admin/leave")
     boss.get_by_role("button", name="Approve").click()
     page.reload()
     expect(page.locator("#mylv")).to_contain_text("approved")
+    boss.reload()
+    boss.select_option("#yr", str(day.year))
+    expect(boss.locator("#rep")).to_contain_text(day.isoformat())
+    if day.year == today().year:  # the clock page shows the current year's totals
+        expect(page.locator("#mylv")).to_contain_text(f"Approved in {day.year}")
 
 
 def test_leave_request_rejected_shows_reason(page, boss, live):

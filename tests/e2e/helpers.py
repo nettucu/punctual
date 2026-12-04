@@ -24,7 +24,7 @@ def login(page, live, email: str) -> None:
     page.wait_for_url(lambda u: "/login" not in u)
 
 
-def request_leave(page) -> None:
+def request_leave(page):
     """Open the leave dialog and submit one working day (the default, today, fails on weekends and holidays)."""
     from datetime import timedelta
 
@@ -38,3 +38,4 @@ def request_leave(page) -> None:
     page.fill("#lf [name=date_from]", d.isoformat())
     page.fill("#lf [name=date_to]", d.isoformat())
     page.click("#lf button.btn:not(.ghost)")
+    return d
