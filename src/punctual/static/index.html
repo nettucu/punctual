@@ -106,8 +106,10 @@ async function loadPunches(){const iso=d=>d.toLocaleDateString('sv');const n=new
   h('b',{},x.day.slice(8)+'.'+x.day.slice(5,7)+' '+x.time),' ',h('span',{class:'badge '+(x.kind==='in'?'ok':'warn')},t('punch.'+(x.kind==='in'?'arrival':'departure'))),
   h('span',{class:'hint'},' · '+x.site+(x.source==='admin'?' · '+t('index.punch_admin'):'')))):[h('p',{class:'hint'},t('index.punches_empty'))]))}
 const LV=k=>t('leave.kind.'+k);
-async function loadLeave(){const r=await api('GET','/api/leave/mine');
- mylv.replaceChildren(...r.slice(0,5).map(x=>h('div',{style:'padding:.6rem 0;border-top:1px solid var(--line)'},
+async function loadLeave(){const y=new Date().getFullYear();
+ const[r,[sum]]=await Promise.all([api('GET','/api/leave/mine'),api('GET','/api/leave/report/mine?year='+y)]);
+ const tot=sum?h('div',{style:'padding:.6rem 0'},h('b',{},t('index.leave_year',{year:y})+': '),['co','cm','zl','cfp'].map(k=>t('leave.code.'+k)+' '+sum.totals[k]).join(' · ')):null;
+ mylv.replaceChildren(...[tot].filter(Boolean),...r.slice(0,5).map(x=>h('div',{style:'padding:.6rem 0;border-top:1px solid var(--line)'},
   h('div',{},h('b',{},LV(x.kind)+' '+(x.date_from===x.date_to?x.date_from:x.date_from+' → '+x.date_to)+t('index.working_days',{n:x.days})),' ',h('span',{class:'badge '+ST[x.status][1]},t(ST[x.status][0]))),
   x.note?h('div',{class:'hint'},x.note):null,x.decision_note?h('div',{class:'hint'},t('common.response',{text:x.decision_note})):null)))}
 async function dayInfo(){const d=new Date().toLocaleDateString('sv');

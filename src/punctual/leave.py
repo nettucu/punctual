@@ -6,11 +6,15 @@ request's code.
 
 from __future__ import annotations
 
+import csv
+import io
 import logging
+from collections import Counter
 from datetime import UTC, date, datetime, timedelta
 from typing import Annotated, Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Query
+from fastapi.responses import Response
 from pydantic import BaseModel, Field
 
 from punctual.auth import Me, current_user, require_admin
@@ -25,6 +29,7 @@ MAX_PENDING_PER_EMPLOYEE: int = 5
 MAX_AGE_DAYS: int = 14
 MAX_AGE_DAYS_MEDICAL: int = 60  # a medical certificate often arrives after the fact
 MAX_AHEAD_DAYS: int = 730  # Easter is only exact to 2099 (see holidays.orthodox_easter)
+KINDS: tuple[str, ...] = ("co", "cm", "zl", "cfp")
 
 router: APIRouter = APIRouter(prefix="/api", tags=["leave"])
 
@@ -143,6 +148,161 @@ def leave_days(
                 code=t(f"leave.code.{r['kind']}"),
             )
     return sorted(out.values(), key=lambda x: (x.employee, x.day))
+
+
+class LeaveRange(BaseModel):
+    """An approved request as counted in a year: `days` are the working days of that year it covers."""
+
+    id: int
+    kind: str
+    code: str
+    date_from: str
+    date_to: str
+    days: int
+    note: str
+
+
+class LeaveSummary(BaseModel):
+    """One employee's approved leave in a year: working days per kind (`co`, `cm`, `zl`, `cfp`) and the ranges."""
+
+    employee_id: int
+    employee: str
+    totals: dict[str, int]
+    ranges: list[LeaveRange]
+
+
+def leave_summary(
+    conn, year: int, employee_id: int | None = None
+) -> list[LeaveSummary]:
+    """Approved leave per employee in `year`, counted like `leave_days`.
+
+    Only working days inside the year count, and a day covered by two approved requests goes to the newest one.
+    A request left with no day (a free day on a public holiday, or one fully overridden) is hidden.
+
+    Args:
+        conn: Open connection.
+        year: Calendar year.
+        employee_id: Restrict to one employee.
+
+    Returns:
+        Employees with at least one counted day, by name.
+    """
+    lo, hi = date(year, 1, 1), date(year, 12, 31)
+    sql: str = (
+        "SELECT l.*, e.name AS employee FROM leave_requests l JOIN employees e ON e.id = l.employee_id "
+        "WHERE l.status = 'approved' AND l.date_to >= ? AND l.date_from <= ?"
+    )
+    args: list[object] = [lo.isoformat(), hi.isoformat()]
+    if employee_id is not None:
+        sql += " AND l.employee_id = ?"
+        args.append(employee_id)
+    rows = conn.execute(sql + " ORDER BY l.id", args).fetchall()
+    owner: dict[tuple[int, date], int] = {}
+    for r in rows:
+        a: date = max(lo, date.fromisoformat(r["date_from"]))
+        b: date = min(hi, date.fromisoformat(r["date_to"]))
+        for d in working_days(a, b):
+            owner[(r["employee_id"], d)] = r["id"]
+    days: Counter[int] = Counter(owner.values())
+    out: dict[int, LeaveSummary] = {}
+    for r in sorted(rows, key=lambda x: (x["date_from"], x["id"])):
+        if not days[r["id"]]:
+            continue
+        s = out.setdefault(
+            r["employee_id"],
+            LeaveSummary(
+                employee_id=r["employee_id"],
+                employee=r["employee"],
+                totals=dict.fromkeys(KINDS, 0),
+                ranges=[],
+            ),
+        )
+        s.totals[r["kind"]] += days[r["id"]]
+        s.ranges.append(
+            LeaveRange(
+                id=r["id"],
+                kind=r["kind"],
+                code=t(f"leave.code.{r['kind']}"),
+                date_from=r["date_from"],
+                date_to=r["date_to"],
+                days=days[r["id"]],
+                note=r["note"],
+            )
+        )
+    return sorted(out.values(), key=lambda x: x.employee)
+
+
+def summary_csv(summaries: list[LeaveSummary]) -> str:
+    """Render leave summaries as `;`-separated CSV, one row per range (like the reports CSV)."""
+    from punctual.reports import _csv_safe
+
+    buf: io.StringIO = io.StringIO()
+    w = csv.writer(buf, delimiter=";")
+    w.writerow(
+        [
+            t(k)
+            for k in (
+                "common.employee",
+                "leave.col.type",
+                "leave.csv.from",
+                "leave.csv.to",
+                "leave.col.days",
+                "leave.col.note",
+            )
+        ]
+    )
+    for s in summaries:
+        for r in s.ranges:
+            w.writerow(
+                [
+                    _csv_safe(s.employee),
+                    r.code,
+                    r.date_from,
+                    r.date_to,
+                    r.days,
+                    _csv_safe(r.note),
+                ]
+            )
+    return buf.getvalue()
+
+
+Year = Annotated[int, Query(ge=2000, le=2099)]
+
+
+@router.get("/leave/report", response_model=list[LeaveSummary])
+def leave_report(
+    _: Annotated[Me, Depends(require_admin)],
+    year: Year,
+    employee_id: int | None = None,
+) -> list[LeaveSummary]:
+    """Approved leave per employee in a year (see `leave_summary`)."""
+    with connect() as conn:
+        return leave_summary(conn, year, employee_id)
+
+
+@router.get("/leave/report.csv")
+def leave_report_csv(
+    _: Annotated[Me, Depends(require_admin)],
+    year: Year,
+    employee_id: int | None = None,
+) -> Response:
+    """CSV export of the leave report (admin only)."""
+    with connect() as conn:
+        body: str = "\ufeff" + summary_csv(leave_summary(conn, year, employee_id))
+    return Response(
+        body,
+        media_type="text/csv; charset=utf-8",
+        headers={"Content-Disposition": f'attachment; filename="concedii_{year}.csv"'},
+    )
+
+
+@router.get("/leave/report/mine", response_model=list[LeaveSummary])
+def my_leave_report(
+    user: Annotated[Me, Depends(current_user)], year: Year
+) -> list[LeaveSummary]:
+    """The employee's own approved leave in a year (empty list when none)."""
+    with connect() as conn:
+        return leave_summary(conn, year, user.id)
 
 
 @router.get("/holidays")

@@ -205,3 +205,64 @@ def test_admin_marks_unpaid_leave_and_overrides_existing_leave(client):
         "leave_approved",
         "Free",
     ) in actions
+
+
+def test_leave_report_counts_working_days_per_year(client):
+    from punctual import db
+
+    login(client, "boss@example.com")
+
+    def give(kind, a, b, emp=1):
+        r = client.post(
+            "/api/leave/admin",
+            json={
+                "employee_id": emp,
+                "kind": kind,
+                "date_from": a,
+                "date_to": b,
+                "note": "payroll",
+            },
+        )
+        assert r.status_code == 201
+
+    give(
+        "co", "2026-05-29", "2026-06-02"
+    )  # Fri, weekend, Whit Monday holiday, Tue: 2 days
+    give(
+        "cm", "2025-12-31", "2026-01-05"
+    )  # 2025-12-31 counts in 2025; 1-2 Jan holidays, Mon 5 Jan
+    give("zl", "2026-03-09", "2026-03-10")
+    give("co", "2026-03-10", "2026-03-10")  # newer request wins the shared day
+    with (
+        db.connect() as conn
+    ):  # imported free day on a public holiday: no working day, hidden
+        conn.execute(
+            "INSERT INTO leave_requests (employee_id, kind, date_from, date_to, note, status) "
+            "VALUES (1, 'zl', '2026-05-01', '2026-05-01', 'import', 'approved')"
+        )
+    client.post("/auth/logout")
+    login(client, "ana@example.com")
+    pending = {
+        "kind": "cfp",
+        "date_from": next_monday().isoformat(),
+        "date_to": next_monday().isoformat(),
+    }
+    assert client.post("/api/leave", json=pending).status_code == 201
+    assert client.get("/api/leave/report?year=2026").status_code == 403
+    (mine,) = client.get("/api/leave/report/mine?year=2026").json()
+    client.post("/auth/logout")
+    login(client, "boss@example.com")
+    (s,) = client.get("/api/leave/report?year=2026&employee_id=1").json()
+    assert s == mine
+    assert s["totals"] == {"co": 3, "cm": 1, "zl": 1, "cfp": 0}
+    assert [(r["date_from"], r["code"], r["days"]) for r in s["ranges"]] == [
+        ("2025-12-31", "MED", 1),
+        ("2026-03-09", "OFF", 1),
+        ("2026-03-10", "VAC", 1),
+        ("2026-05-29", "VAC", 2),
+    ]
+    (old,) = client.get("/api/leave/report?year=2025").json()
+    assert old["totals"]["cm"] == 1
+    assert client.get("/api/leave/report?year=2026&employee_id=2").json() == []
+    csv = client.get("/api/leave/report.csv?year=2026").text
+    assert csv.splitlines()[1] == "Ana;MED;2025-12-31;2026-01-05;1;payroll"
