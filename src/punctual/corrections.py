@@ -14,7 +14,14 @@ from fastapi import APIRouter, Depends, HTTPException, Query
 from pydantic import BaseModel, Field
 
 from punctual.auth import Me, require_admin
-from punctual.clock import day_bounds, local_str, parse_local, utc_str
+from punctual.clock import (
+    cutoff_after,
+    day_bounds,
+    local_str,
+    parse_local,
+    parse_utc,
+    utc_str,
+)
 from punctual.db import connect
 from punctual.geofence import MAX_ACCURACY_M
 from punctual.i18n import t
@@ -201,6 +208,66 @@ def insert_manual_punch(
     return int(cur.lastrowid or 0)
 
 
+# Neighbours of a time: live punches plus pending requests (provisional punches, as in `effective_state`).
+_NEIGHBOURS: str = (
+    "SELECT kind, ts_utc, src FROM (SELECT kind, ts_utc, source AS src FROM live_punches WHERE employee_id = ? "
+    "UNION ALL SELECT kind, ts_utc, 'request' FROM correction_requests WHERE employee_id = ? AND status = 'pending' "
+    "AND id IS NOT ?) WHERE ts_utc {op} ? ORDER BY ts_utc {order} LIMIT 2"
+)
+
+
+def sequence_error(
+    conn: sqlite3.Connection,
+    employee_id: int,
+    kind: str,
+    ts: datetime,
+    skip_request: int | None = None,
+) -> str | None:
+    """Why a new punch at `ts` would break the in/out alternation, or None if it fits.
+
+    Refused: two arrivals or two departures in a row, a departure with no arrival before it, and a departure past
+    the forgotten-shift cutoff of its arrival. An arrival directly followed by a device arrival is checked against
+    what comes after that one, because approving it replaces the device arrival.
+
+    Args:
+        conn: Open connection.
+        employee_id: Whose punches.
+        kind: `in` or `out`.
+        ts: Time of the new punch (UTC).
+        skip_request: A pending request to leave out (the one being approved).
+    """
+    args = (employee_id, employee_id, skip_request, utc_str(ts))
+    prev = conn.execute(_NEIGHBOURS.format(op="<=", order="DESC"), args).fetchone()
+    after = conn.execute(_NEIGHBOURS.format(op=">", order="ASC"), args).fetchall()
+    nxt = after[0] if after else None
+    if kind == "in" and nxt and nxt["kind"] == "in" and nxt["src"] == "device":
+        nxt = after[1] if len(after) > 1 else None
+    for p in (prev, nxt):
+        if p is not None and p["kind"] == kind:
+            return t(
+                "err.punch_sequence",
+                kind=t("kind." + kind),
+                when=local_str(p["ts_utc"]),
+            )
+    if kind == "out" and prev is None:
+        return t("err.out_without_in")
+    if kind == "out" and ts >= cutoff_after(parse_utc(prev["ts_utc"])):
+        return t("err.out_too_late", when=local_str(prev["ts_utc"]))
+    return None
+
+
+def check_sequence(
+    conn: sqlite3.Connection,
+    employee_id: int,
+    kind: str,
+    ts: datetime,
+    skip_request: int | None = None,
+) -> None:
+    """Raise 409 with the reason when `sequence_error` refuses the punch."""
+    if err := sequence_error(conn, employee_id, kind, ts, skip_request):
+        raise HTTPException(status_code=409, detail=err)
+
+
 @router.post("/punches", status_code=201)
 def add_punch(
     body: ManualPunch, admin: Annotated[Me, Depends(require_admin)]
@@ -208,10 +275,12 @@ def add_punch(
     """Insert a punch on behalf of an employee (marked source=admin, with the admin and note recorded).
 
     Raises:
-        HTTPException: 422 for a bad time, a future time or unknown employee/site.
+        HTTPException: 422 for a bad time, a future time or unknown employee/site, 409 when it breaks the in/out
+            sequence (see `sequence_error`).
     """
     ts: datetime = parse_local(body.local_time)
     with connect() as conn:
+        check_sequence(conn, body.employee_id, body.kind, ts)
         pid: int = insert_manual_punch(
             conn, body.employee_id, body.site_id, body.kind, ts, body.note, admin.id
         )
@@ -253,7 +322,7 @@ def edit_punch(
 
     Raises:
         HTTPException: 404 if missing, 409 if already voided (edit the current version instead), 422 for a bad
-            time or unknown site, or when nothing changes.
+            time or unknown site, or when nothing changes; 409 when the result breaks the in/out sequence.
     """
     ts: datetime = parse_local(body.local_time)
     with connect() as conn:
@@ -279,6 +348,7 @@ def edit_punch(
             "INSERT INTO punch_voids (punch_id, voided_by, reason) VALUES (?, ?, ?)",
             (punch_id, admin.id, t("note.edited", reason=reason)),
         )
+        check_sequence(conn, old["employee_id"], body.kind, ts)
         pid: int = insert_manual_punch(
             conn,
             old["employee_id"],

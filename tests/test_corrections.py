@@ -252,3 +252,28 @@ def test_dashboard_hides_reviewed_days(client):
     assert _review(client, day=day.isoformat()).status_code == 201
     flagged = client.get("/api/admin/overview").json()["flagged_days"]
     assert not any(f["day"] == day.isoformat() for f in flagged)
+
+
+def test_admin_corrections_keep_in_out_alternating(client):
+    login(client)
+    sid = site(client)
+    assert (
+        add(client, sid, "out", "2026-03-10T16:00").status_code == 409
+    )  # no arrival before
+    pid = add(client, sid, "in", "2026-03-10T08:00").json()["id"]
+    assert add(client, sid, "in", "2026-03-10T08:00").status_code == 409  # duplicate
+    assert add(client, sid, "in", "2026-03-10T10:00").status_code == 409
+    assert (
+        add(client, sid, "out", "2026-03-12T16:00").status_code == 409
+    )  # past the cutoff
+    assert add(client, sid, "out", "2026-03-10T16:00").status_code == 201
+    edit = {
+        "site_id": sid,
+        "kind": "out",
+        "local_time": "2026-03-10T08:00",
+        "reason": "wrong kind",
+    }
+    r = client.post(f"/api/corrections/punches/{pid}/edit", json=edit)
+    assert r.status_code == 409  # would leave two departures
+    with db.connect() as conn:  # the refused edit voided nothing
+        assert conn.execute("SELECT COUNT(*) FROM punch_voids").fetchone()[0] == 0

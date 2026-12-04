@@ -6,6 +6,7 @@ import pytest
 from punctual import db
 from punctual.clock import TZ
 from punctual.reports import build_report
+from punctual.settings import settings
 
 PW = "Correct-Horse-9-battery"
 SITE = {"name": "Main Clinic", "lat": 44.4268, "lon": 26.1025, "radius_m": 100}
@@ -44,6 +45,23 @@ def setup(client) -> int:
     return sid
 
 
+@pytest.fixture()
+def cutoff_recent(monkeypatch) -> None:
+    """Put the forgotten-shift cutoff 3-4 hours ago, so shifts between 27 and 51 hours ago never straddle it."""
+    monkeypatch.setattr(
+        settings, "forgotten_cutoff_hour", (datetime.now(TZ).hour - 3) % 24
+    )
+
+
+def device_in(sid, hours_ago, source="device"):
+    with db.connect() as conn:
+        conn.execute(
+            "INSERT INTO punches (employee_id, site_id, kind, ts_utc, lat, lon, accuracy_m, inside, source) "
+            "VALUES (1, ?, 'in', strftime('%Y-%m-%dT%H:%M:%SZ', 'now', ?), 44.4, 26.1, 5, 1, ?)",
+            (sid, f"-{hours_ago} hours", source),
+        )
+
+
 def ask(client, sid, kind="out", hours_ago=30, note="forgot to clock out"):
     return client.post(
         "/api/requests",
@@ -56,40 +74,38 @@ def ask(client, sid, kind="out", hours_ago=30, note="forgot to clock out"):
     )
 
 
-def test_employee_creates_and_sees_own_request(client):
+def test_employee_creates_and_sees_own_request(client, cutoff_recent):
     sid = setup(client)
+    device_in(sid, 32)
     assert ask(client, sid).status_code == 201
     (mine,) = client.get("/api/requests/mine").json()
     assert mine["status"] == "pending" and mine["kind"] == "out"
 
 
-def test_validation(client):
+def test_validation(client, cutoff_recent):
     sid = setup(client)
     assert ask(client, sid, hours_ago=-5).status_code == 422  # future
     assert ask(client, sid, hours_ago=24 * 30).status_code == 422  # too old
     assert ask(client, 999).status_code == 422  # not assigned
     assert ask(client, sid, note="x").status_code == 422
-    for _ in range(5):
-        assert ask(client, sid).status_code == 201
+    for i, h in enumerate(range(40, 35, -1)):
+        assert (
+            ask(client, sid, kind=("in", "out")[i % 2], hours_ago=h).status_code == 201
+        )
     assert ask(client, sid).status_code == 429
 
 
 def test_employee_cannot_use_admin_endpoints(client):
     sid = setup(client)
-    rid = ask(client, sid).json()["id"]
+    rid = ask(client, sid, kind="in").json()["id"]
     assert client.get("/api/requests").status_code == 403
     assert client.post(f"/api/requests/{rid}/approve", json={}).status_code == 403
     assert client.get("/api/requests/pending-count").status_code == 403
 
 
-def test_approve_creates_audited_punch_and_fixes_report(client):
+def test_approve_creates_audited_punch_and_fixes_report(client, cutoff_recent):
     sid = setup(client)
-    with db.connect() as conn:
-        conn.execute(
-            "INSERT INTO punches (employee_id, site_id, kind, ts_utc, lat, lon, accuracy_m, inside) "
-            "VALUES (1, ?, 'in', strftime('%Y-%m-%dT%H:%M:%SZ', 'now', '-38 hours'), 44.4, 26.1, 5, 1)",
-            (sid,),
-        )
+    device_in(sid, 38)
     rid = ask(client, sid, hours_ago=30).json()["id"]
     client.post("/auth/logout")
     login(client, "boss@example.com")
@@ -118,7 +134,7 @@ def test_approve_creates_audited_punch_and_fixes_report(client):
 
 def test_decisions_are_final(client):
     sid = setup(client)
-    rid = ask(client, sid).json()["id"]
+    rid = ask(client, sid, kind="in").json()["id"]
     client.post("/auth/logout")
     login(client, "boss@example.com")
     assert (
@@ -150,8 +166,9 @@ def test_decisions_are_final(client):
     assert mine["status"] == "rejected" and mine["decision_note"] == "nu era in tura"
 
 
-def test_admin_can_adjust_time_on_approve(client):
+def test_admin_can_adjust_time_on_approve(client, cutoff_recent):
     sid = setup(client)
+    device_in(sid, 32)
     rid = ask(client, sid, hours_ago=30).json()["id"]
     client.post("/auth/logout")
     login(client, "boss@example.com")
@@ -204,14 +221,14 @@ def test_second_arrival_while_at_work_refused(client):
         return
     assert _req(client, sid, "in", local(1)).status_code == 409
     assert (
-        _req(client, sid, "in", local(3)).status_code == 201
-    )  # earlier: not the current state
+        _req(client, sid, "in", local(3)).status_code == 409
+    )  # earlier, but two arrivals in a row
 
 
-def test_decided_requests_in_history(client):
+def test_decided_requests_in_history(client, cutoff_recent):
     sid = setup(client)
+    no = ask(client, sid, kind="in", hours_ago=31).json()["id"]
     ok = ask(client, sid, hours_ago=30).json()["id"]
-    no = ask(client, sid, hours_ago=31).json()["id"]
     client.post("/auth/logout")
     login(client, "boss@example.com")
     client.post(f"/api/requests/{ok}/approve", json={})
@@ -243,3 +260,34 @@ def test_approved_earlier_in_replaces_device_in(client):
         ).fetchall()
         assert [(p["kind"], p["source"]) for p in live] == [("in", "admin")]
         assert conn.execute("SELECT COUNT(*) FROM punch_voids").fetchone()[0] == 1
+
+
+def test_requests_keep_in_out_alternating(client, cutoff_recent):
+    sid = setup(client)
+    assert (
+        ask(client, sid, hours_ago=30).status_code == 409
+    )  # departure with no arrival
+    assert ask(client, sid, kind="in", hours_ago=38).status_code == 201
+    assert (
+        ask(client, sid, kind="in", hours_ago=38).status_code == 409
+    )  # duplicate arrival
+    assert (
+        ask(client, sid, kind="in", hours_ago=36).status_code == 409
+    )  # two arrivals in a row
+    assert (
+        ask(client, sid, hours_ago=20).status_code == 409
+    )  # past the arrival's cutoff
+    assert ask(client, sid, hours_ago=30).status_code == 201
+    assert ask(client, sid, hours_ago=29).status_code == 409  # two departures in a row
+
+
+def test_approve_refuses_a_broken_sequence(client, cutoff_recent):
+    sid = setup(client)
+    rid = ask(client, sid, kind="in", hours_ago=38).json()["id"]
+    client.post("/auth/logout")
+    login(client, "boss@example.com")
+    device_in(
+        sid, 37, "admin"
+    )  # entered after the request; only a device arrival gets replaced
+    assert client.post(f"/api/requests/{rid}/approve", json={}).status_code == 409
+    assert client.get("/api/requests/pending-count").json() == {"count": 1}

@@ -426,5 +426,8 @@
  "status.approved": "Approved",
  "status.pending": "Pending",
  "status.rejected": "Rejected",
- "yes": "yes"
+ "yes": "yes",
+ "err.punch_sequence": "That would make two {kind} punches in a row (next to {when}). Fix or void that punch first.",
+ "err.out_without_in": "There is no arrival before this departure.",
+ "err.out_too_late": "This departure is too long after the arrival of {when}. Declare the departure on the day of that arrival."
 }

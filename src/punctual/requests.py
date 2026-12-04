@@ -19,7 +19,7 @@ from punctual.clock import (
     parse_utc,
     utc_str,
 )
-from punctual.corrections import insert_manual_punch
+from punctual.corrections import check_sequence, insert_manual_punch
 from punctual.db import connect
 from punctual.i18n import t
 from punctual.punch import forgotten_message
@@ -147,6 +147,7 @@ def create_request(
             is None
         ):
             raise HTTPException(status_code=422, detail=t("err.site_not_assigned"))
+        check_sequence(conn, user.id, body.kind, ts)
         pending: int = conn.execute(
             "SELECT COUNT(*) FROM correction_requests WHERE employee_id = ? AND status = 'pending'",
             (user.id,),
@@ -196,7 +197,7 @@ def approve(
     """Create the requested punch (source=admin, note keeps the employee's words) and close the request.
 
     Raises:
-        HTTPException: 404 if missing, 409 if already decided.
+        HTTPException: 404 if missing, 409 if already decided or the punch would break the in/out sequence.
     """
     with connect() as conn:
         r = conn.execute(
@@ -214,6 +215,7 @@ def approve(
             if body.local_time and body.reason
             else ""
         )
+        check_sequence(conn, r["employee_id"], r["kind"], ts, request_id)
         pid: int = insert_manual_punch(
             conn, r["employee_id"], r["site_id"], r["kind"], ts, note, admin.id
         )
