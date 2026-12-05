@@ -1,6 +1,6 @@
 # Deploy
 
-Punctual is one container: the app plus [Litestream](https://litestream.io) for continuous SQLite backup. Pick a path.
+Punctual is one container holding the app and its SQLite database. On Cloud Run the app stores the database in a GCS object itself; elsewhere [Litestream](https://litestream.io) replicates it continuously. Pick a path.
 
 | Path | Use when |
 |------|----------|
@@ -39,11 +39,17 @@ PROJECT=my-project ADMIN_EMAIL=you@example.com TIMEZONE=Europe/Bucharest UI_LOCA
 
 Optional: `UI_LOCALE` (`en` default, or `ro`), `REGION` (default `europe-west1`), `SERVICE`, `BUCKET`, `ACCOUNT` (default: your active gcloud account).
 
-The script creates a private versioned GCS bucket, a least-privilege service account limited to that bucket, a Secret Manager secret for the first-admin password, and deploys with `--max-instances=1 --no-cpu-throttling` (Litestream must keep replicating between requests). It prompts for the admin password only the first time, when the secret does not exist yet.
+The script creates a private versioned GCS bucket with cleanup rules (`lifecycle.json`), an empty database at `gs://<bucket>/db/punctual.db`, a least-privilege service account limited to that bucket, a Secret Manager secret for the first-admin password, and deploys with `--max-instances=1` and CPU only during requests. It prompts for the admin password only the first time, when the secret does not exist yet.
 
-**Updates.** Re-run with just `PROJECT=my-project deploy/cloudrun/deploy.sh`. When the service exists the script shows its revision and env var names, restores the latest replica to check the backup (if `litestream` and `sqlite3` are installed), then asks before deploying. It deploys the code only: env vars, secrets and data stay as they are. It offers to remove the bootstrap password if it is still attached.
+**How the database is kept** (`PUNCTUAL_DB_GCS_URL`, see `src/punctual/dbsync.py`). On start the app downloads the database and refuses to start if it is missing. After every committed write it uploads the whole file before answering; if the upload fails the user gets "try again" and the write goes up with the next one. Each upload is conditional on the object generation the instance last saw, so an overlapping instance (during a deploy) cannot overwrite newer data: its write fails and it shuts down. The first write of each hour also copies the database to `db/snapshots/<UTC hour>.db`. Old versions are deleted after 30 days, snapshots after 90. Nothing runs between requests, so the service costs CPU only while it answers.
 
-It changes nothing in your global gcloud configuration. Replica location: `gs://<bucket>/db-v5`.
+**Updates.** Re-run with just `PROJECT=my-project deploy/cloudrun/deploy.sh`. When the service exists the script shows its revision and env var names, downloads the stored database to check it (if `sqlite3` is installed), then asks before deploying. It deploys the code only: env vars, secrets and data stay as they are. It offers to remove the bootstrap password if it is still attached.
+
+**Moving a Litestream deploy to this.** Restore the replica (`LITESTREAM_REPLICA_URL=gs://<bucket>/db-v5 deploy/cloudrun/verify-backup.sh`), upload it with `gcloud storage cp --if-generation-match=0 <restored.db> gs://<bucket>/db/punctual.db`, apply `lifecycle.json`, then `gcloud run services update <service> --cpu-throttling --remove-env-vars LITESTREAM_REPLICA_URL --update-env-vars PUNCTUAL_DB_GCS_URL=gs://<bucket>/db/punctual.db` after deploying the new code. Writes made between the restore and the switch are lost: do it when nobody clocks.
+
+**Going back to Litestream.** `PROJECT=my-project REPLICA=gs://<bucket>/db-v6 deploy/cloudrun/rollback-to-litestream.sh` downloads the stored database, seeds a new Litestream replica with the release the image runs, checks that the replica restores to the same data, then switches the service (always-on CPU, `LITESTREAM_REPLICA_URL`). `REPLICA` must be a new empty path: an older replica such as `db-v5` stopped at the migration and would silently drop everything written since, so the script refuses it. Do it when nobody clocks.
+
+It changes nothing in your global gcloud configuration.
 
 ## C. Other platforms
 
@@ -51,6 +57,6 @@ Build the root `Dockerfile`, mount a persistent volume at `/data`, run a single 
 
 ## Backup drill
 
-`deploy/cloudrun/verify-backup.sh` restores the latest replica into a temp file and prints the integrity check and row counts (needs `litestream` and `sqlite3` locally). It works with any replica URL. Run it regularly.
+`deploy/cloudrun/verify-backup.sh` fetches the stored database (`DB_URL=gs://<bucket>/db/punctual.db`, needs `gcloud`) or restores a Litestream replica (`LITESTREAM_REPLICA_URL=...`, needs `litestream`) into a temp file and prints the integrity check and row counts (needs `sqlite3`). Run it regularly.
 
 Local drill without cloud: run the image with `-e LITESTREAM_REPLICA_URL=file:///replica -v somedir:/replica`, write data, kill the container, start a new one, and confirm the data is back. Measured locally: a graceful stop (SIGTERM) loses nothing; a hard kill loses at most the last ~1 s of writes.

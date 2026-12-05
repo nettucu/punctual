@@ -10,6 +10,7 @@ from fastapi import FastAPI, Request
 from fastapi.responses import FileResponse, JSONResponse, Response
 from fastapi.staticfiles import StaticFiles
 
+from punctual import dbsync
 from punctual.attempts import purge_old
 from punctual.attempts import router as attempts_router
 from punctual.audit import router as audit_router
@@ -19,7 +20,7 @@ from punctual.clock import TimeInputError
 from punctual.corrections import router as corrections_router
 from punctual.db import init_db
 from punctual.employees import router as employees_router
-from punctual.i18n import catalog
+from punctual.i18n import catalog, t
 from punctual.leave import router as leave_router
 from punctual.overview import router as overview_router
 from punctual.punch import router as punch_router
@@ -31,6 +32,8 @@ from punctual.sites import router as sites_router
 
 logger: logging.Logger = logging.getLogger(__name__)
 
+if settings.db_gcs_url:
+    dbsync.start(settings.db_gcs_url, settings.db_path)
 init_db()
 bootstrap_admin()
 purge_old()
@@ -53,6 +56,13 @@ app.include_router(registration_router)
 async def time_input_error(_: Request, exc: TimeInputError) -> JSONResponse:
     """A bad typed time or date range (see `punctual.clock`) is the client's mistake: 422."""
     return JSONResponse(status_code=422, content={"detail": str(exc)})
+
+
+@app.exception_handler(dbsync.SyncError)
+async def sync_error(_: Request, exc: dbsync.SyncError) -> JSONResponse:
+    """A write that could not be stored is not confirmed: 503, the user tries again."""
+    logger.error(f"write not stored: {exc}")
+    return JSONResponse(status_code=503, content={"detail": t("err.save_failed")})
 
 
 STATIC: Path = Path(__file__).parent / "static"

@@ -1,0 +1,6 @@
+{
+  "rule": [
+    {"action": {"type": "Delete"}, "condition": {"daysSinceNoncurrentTime": 30}},
+    {"action": {"type": "Delete"}, "condition": {"age": 90, "matchesPrefix": ["db/snapshots/"]}}
+  ]
+}
