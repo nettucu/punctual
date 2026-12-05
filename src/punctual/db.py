@@ -8,6 +8,7 @@ import sqlite3
 from collections.abc import Iterator
 from contextlib import contextmanager
 
+from punctual import dbsync
 from punctual.settings import settings
 
 logger: logging.Logger = logging.getLogger(__name__)
@@ -262,7 +263,7 @@ def init_db(path: str | None = None) -> None:
 
 @contextmanager
 def connect(path: str | None = None) -> Iterator[sqlite3.Connection]:
-    """Open a connection, commit on success, always close.
+    """Open a connection, commit on success, always close; with `dbsync` active, store a committed write.
 
     Args:
         path: Optional DB path override.
@@ -277,8 +278,11 @@ def connect(path: str | None = None) -> Iterator[sqlite3.Connection]:
     try:
         yield conn
         conn.commit()
+        changed: bool = conn.total_changes > 0
     except Exception:
         conn.rollback()
         raise
     finally:
         conn.close()
+    if changed and dbsync.active and path in (None, settings.db_path):
+        dbsync.active.push()  # a write is confirmed only once it is stored

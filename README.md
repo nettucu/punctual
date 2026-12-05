@@ -1,6 +1,6 @@
 # Punctual
 
-Geofenced employee time clock. Employees scan a QR code at their workplace and clock in or out from their phone; the punch is accepted only near the site (or recorded and flagged for review). Admins correct records, approve leave and export hour reports as CSV. FastAPI + SQLite, with continuous backup through Litestream.
+Geofenced employee time clock. Employees scan a QR code at their workplace and clock in or out from their phone; the punch is accepted only near the site (or recorded and flagged for review). Admins correct records, approve leave and export hour reports as CSV. FastAPI + SQLite; on Cloud Run every write is stored in a GCS object before it is confirmed, elsewhere Litestream replicates continuously.
 
 <p align="center">
   <img src="docs/screenshots/clock.png" alt="Clock page on a phone" width="240">
@@ -15,7 +15,7 @@ Geofenced employee time clock. Employees scan a QR code at their workplace and c
 - **Requests with approval:** employees ask for missing punches, vacation, medical leave and free days; admins approve or reject with a reason.
 - **Reports:** hours per employee against their norm (week, month, list), overtime, anomalies, public holidays, CSV export.
 - **Self-service accounts:** one shared registration link; accounts stay inactive until an admin activates them.
-- **Backups:** continuous SQLite replication with Litestream, restored automatically on a fresh container.
+- **Backups:** on Cloud Run each write is stored in GCS before it is confirmed, plus hourly snapshots; elsewhere continuous Litestream replication. A fresh container restores automatically.
 - **English and Romanian** interface (`PUNCTUAL_LOCALE`); the public holiday calendar is Romania's.
 
 | Reports | Corrections |

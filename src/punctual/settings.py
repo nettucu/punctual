@@ -12,6 +12,8 @@ class Settings(BaseSettings):
 
     Attributes:
         db_path: SQLite file path.
+        db_gcs_url: `gs://bucket/object` holding the database: restored on startup and uploaded after every write
+            (see `punctual.dbsync`). Empty (the default) keeps the database only in `db_path`.
         locale: UI and message language, `en` or `ro` (catalogs in `punctual/locales`).
         timezone: IANA zone for every displayed and typed time (storage is always UTC).
         session_ttl_minutes: Session lifetime, fixed from login (not extended by activity).
@@ -43,6 +45,7 @@ class Settings(BaseSettings):
     )
 
     db_path: str = "punctual.db"
+    db_gcs_url: str = ""
     locale: Literal["en", "ro"] = "en"
     timezone: str = "UTC"
     session_ttl_minutes: int = 60

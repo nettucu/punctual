@@ -194,6 +194,7 @@
  "err.qr_unknown": "QR necunoscut sau locație neatribuită.",
  "err.reject_reason_required": "Motivul respingerii este obligatoriu.",
  "err.request_not_found": "Cererea nu a fost găsită.",
+ "err.save_failed": "Nu s-a putut salva. Încearcă din nou peste câteva secunde.",
  "err.self_demote": "Nu te poți dezactiva sau retrograda singur.",
  "err.site_has_punches": "Locația are pontaje și nu poate fi ștearsă.",
  "err.site_name_exists": "Există deja o locație cu acest nume.",

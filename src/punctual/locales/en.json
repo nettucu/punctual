@@ -194,6 +194,7 @@
  "err.qr_unknown": "Unknown QR code, or the site is not assigned to you.",
  "err.reject_reason_required": "A rejection reason is required.",
  "err.request_not_found": "Request not found.",
+ "err.save_failed": "Could not save. Please try again in a moment.",
  "err.self_demote": "You cannot deactivate or demote yourself.",
  "err.site_has_punches": "This site has punches and cannot be deleted.",
  "err.site_name_exists": "A site with this name already exists.",

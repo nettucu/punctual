@@ -5,4 +5,4 @@ Punctual stores employee names, emails and location data. Please report vulnerab
 Deployment notes that matter for security:
 - Serve it over HTTPS only (browsers need it for GPS anyway); keep `PUNCTUAL_COOKIE_SECURE` at its default `true`.
 - Remove `PUNCTUAL_BOOTSTRAP_ADMIN_PASSWORD` after the first login and change that password.
-- Keep the Litestream replica bucket private; it holds a full copy of the database.
+- Keep the backup bucket (stored database, snapshots, Litestream replica) private; it holds full copies of the database.
