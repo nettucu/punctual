@@ -85,4 +85,24 @@ A Romanian legal holiday (the calendar is Romania-specific), computed in code (`
 A local day that is neither a weekend nor a public holiday.
 
 **Leave request** (cerere de concediu / zi liberă):
-An employee asks for vacation (**VAC**; **Co**, concediu de odihnă in the Romanian UI), medical leave (**MED**; **Cm**, concediu medical) a free day (**OFF**; **Zl**, zi liberă) or unpaid leave (**UNP**; **Cfp**, concediu fără plată) over a range of local days. An admin approves or rejects it; the decision is final. Once approved, every working day it covers is marked with its code in reports and expects no hours. Weekends and public holidays inside the range are not counted.
+An employee asks for vacation (**VAC**; **Co**, concediu de odihnă in the Romanian UI), medical leave (**MED**; **Cm**, concediu medical) a free day (**OFF**; **Zl**, zi liberă) or unpaid leave (**UNP**; **Cfp**, concediu fără plată) over a range of local days. Medical leave covers every kind payroll tells apart (illness **Bo**, occupational disease **Bp**, work accident **Am**, maternity and childcare **M**). A free day is paid, granted by the employer. An admin approves or rejects it; the decision is final. Once approved, every working day it covers is marked with its code in reports and expects no hours. Weekends and public holidays inside the range are not counted.
+
+**Unpunched day** (zi nepontată):
+A working day with no punches and no leave. It expects the norm but is not called an unexcused absence: only an admin can decide that.
+_Avoid_: absence, N
+
+**Hours balance** (balans):
+Hours worked minus the hours expected (the norm on each working day that has no leave). Negative means fewer hours than the norm.
+_Avoid_: sold (that word is for vacation days)
+
+**Vacation entitlement** (zile CO cuvenite):
+How many vacation days an employee is owed in a year. An admin sets it for each employee and year.
+
+**Vacation balance** (sold CO):
+Vacation days still to take: an opening balance an admin enters at a given date (taken from payroll), plus the entitlement of each later year, minus the vacation days approved since that date. Other leave kinds do not reduce it.
+
+## Records for others
+
+**Monthly timesheet** (pontaj lunar):
+The month's record of one or more employees, kept for labour inspections: each day's worked hours or leave code, and each day's arrival and departure times.
+_Avoid_: pontaj alone (that is a punch)
