@@ -390,6 +390,7 @@
  "report.csv.total": "TOTAL",
  "reports.balance": "Balance",
  "reports.balance_row": "balance",
+ "reports.balance_help": "Balance = hours worked − norm. Green with + means hours over the norm, red with − hours short. Weekends, public holidays and leave have a norm of 0, so hours worked then count fully as +. Today counts once the employee clocks out; while on shift the cell stays empty.",
  "reports.col.date": "Date",
  "reports.col.hours": "Hours",
  "reports.col.ot": "Overtime",
