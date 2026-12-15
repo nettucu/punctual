@@ -390,6 +390,7 @@
  "report.csv.total": "TOTAL",
  "reports.balance": "Balans",
  "reports.balance_row": "balans",
+ "reports.balance_help": "Balans = ore lucrate − normă. Verde cu + înseamnă ore peste normă, roșu cu − ore lipsă. Weekendul, sărbătorile și concediile au normă 0, deci orele lucrate atunci intră integral la +. Ziua de azi intră în balans după ce angajatul pontează ieșirea; cât timp e în tură, celula rămâne goală.",
  "reports.col.date": "Data",
  "reports.col.hours": "Ore",
  "reports.col.ot": "Supl.",
